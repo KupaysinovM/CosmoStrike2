@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>CosmoStrike — Full Build</title>
+<style>
+:root{
+  --accent:#00e6e6;
+  --bg1:#010012;
+  --glass:rgba(255,255,255,0.03);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:linear-gradient(180deg,#010012,#000);color:#dffaff;font-family:Inter,system-ui,Arial,sans-serif}
+.center{display:flex;align-items:center;justify-content:center;flex-direction:column}
+.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:18px}
+.hidden{display:none}
+.logo{font-size:44px;letter-spacing:4px;color:var(--accent);text-shadow:0 0 18px rgba(0,230,230,0.18)}
+.tag{opacity:.9;margin-bottom:12px}
+input,select{padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:#dffaff;outline:none;margin:8px 0;width:260px}
+button{-webkit-text-fill-color: white;padding:10px 16px;border-radius:10px;border:2px solid var(--accent);background:linear-gradient(90deg, rgba(0,230,230,0.06), rgba(0,170,255,0.04));color:#001;font-weight:700;cursor:pointer;margin:6px;min-width:120px;box-shadow:0 0 18px rgba(0,230,230,0.05)}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.hint{font-size:13px;color:#97ffff;opacity:.9;margin-top:10px}
+#game{background:#000}
+#topbar{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:12px 18px;z-index:30}
+#hud{display:flex;gap:12px;align-items:center}
+#game-area{position:absolute;left:0;right:0;top:70px;bottom:70px;display:flex;align-items:center;justify-content:center}
+canvas{background:#000;border:3px solid rgba(0,230,230,0.06);box-shadow:0 8px 40px rgba(0,0,0,0.6);max-width:1100px;width:95%;height:calc(100% - 40px);display:block}
+.joystick{position:absolute;left:20px;bottom:20px;width:140px;height:140px;border-radius:50%;background:radial-gradient(circle at 40% 30%, rgba(0,230,230,0.06), rgba(0,230,230,0.02));border:2px solid rgba(0,230,230,0.08);touch-action:none;z-index:20}
+.tap-area{position:absolute;right:0;top:0;width:50%;height:100%;z-index:10}
+.overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:linear-gradient(180deg,rgba(0,0,0,0.85),rgba(2,2,6,0.95));padding:18px;border-radius:12px;border:2px solid rgba(0,230,230,0.08);z-index:60}
+#shop-list,#lb-list,#friends-list{width:320px;max-height:320px;overflow:auto;padding:8px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:10px;border:1px solid rgba(0,230,230,0.04)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:18px;background:rgba(0,230,230,0.95);color:#000;padding:10px 14px;border-radius:10px;font-weight:800;box-shadow:0 0 18px rgba(0,230,230,0.1);opacity:0;pointer-events:none;transition:opacity 0.3s ease;z-index:100}
+#toast.show{opacity:1;pointer-events:auto;}
+.small-muted{font-size:12px;color:#9aa0a6}
+.header-small{font-size:14px;color:#97ffff;margin-bottom:6px}
+.controls-row{display:flex;gap:8px;align-items:center}
+</style>
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+</head>
+<body>
+
+<!-- HOME -->
+<section id="home" class="screen center">
+  <div class="logo">COSMOSTRIKE</div>
+  <div class="tag">Defend the galaxy — climb the leaderboard</div>
+  <input id="input-name" placeholder="Your name (required)" maxlength="20" />
+  <div class="row">
+    <button id="btn-start">Play</button>
+    <button id="btn-shop">Shop</button>
+    <button id="btn-leaderboard">Leaderboard</button>
+    <button id="btn-settings">Settings</button>
+  </div>
+  <p class="hint">Left: joystick • Right: tap to shoot • Desktop: Arrow keys/WASD & Space</p>
+  <p class="small-muted">Tip: if offline, scores saved locally and uploaded when online</p>
+</section>
+
+<!-- SHOP -->
+<section id="shop" class="screen hidden">
+  <div class="overlay">
+    <h2>Shop</h2>
+    <div id="shop-balance" class="header-small">💰 Cupure: <span id="shop-cupure">0</span></div>
+    <ul id="shop-list"></ul>
+    <div class="row"><button class="btn-back">Back</button></div>
+  </div>
+</section>
+
+<!-- LEADERBOARD -->
+<section id="leaderboard" class="screen hidden">
+  <div class="overlay">
+    <h2>Global Leaderboard</h2>
+    <ol id="lb-list"></ol>
+    <p class="small-muted">Top scores from Firebase (or local fallback)</p>
+    <div class="row">
+      <button class="btn-back">Back</button>
+      <button id="btn-clear-lb">Clear Local</button>
+    </div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section id="settings" class="screen hidden">
+  <div class="overlay">
+    <h2>Settings</h2>
+    <label>Volume: <input id="volume" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+    <label>Difficulty:
+      <select id="difficulty">
+        <option value="easy">Easy</option>
+        <option value="normal" selected>Normal</option>
+        <option value="hard">Hard</option>
+      </select>
+    </label>
+    <div class="row"><button class="btn-back">Back</button></div>
+  </div>
+</section>
+
+<!-- FRIENDS -->
+<section id="friends" class="screen hidden">
+  <div class="overlay">
+    <h2>Friends</h2>
+    <input id="friend-name" placeholder="Friend name" />
+    <div class="row"><button id="btn-add-friend">Add Friend</button></div>
+    <ul id="friends-list"></ul>
+    <div class="row"><button class="btn-back">Back</button></div>
+  </div>
+</section>
+
+<!-- GAME -->
+<section id="game" class="hidden">
+  <div id="topbar">
+    <div id="hud">
+      <span id="hud-health">❤️ 100</span>
+      <span id="hud-shield">🛡 0</span>
+      <span id="hud-lives">Lives: 3</span>
+      <span id="hud-score">Score: 0</span>
+      <span id="hud-cupure">💰 0</span>
+      <span id="hud-high">High: 0</span>
+    </div>
+    <div id="controls-top" class="controls-row">
+      <button id="btn-pause">Pause</button>
+      <button id="btn-end">End Run</button>
+    </div>
+  </div>
+
+  <div id="game-area">
+    <canvas id="canvas"></canvas>
+    <div id="joystick" class="joystick"></div>
+    <div id="tap-area" class="tap-area"></div>
+  </div>
+
+  <div id="game-footer" class="small-muted">Tip: collect power-ups and spend Cupure in shop</div>
+
+  <div id="overlay-pause" class="overlay hidden">
+    <h2>PAUSED</h2>
+    <div class="row">
+      <button id="resume-btn">Resume</button>
+      <button id="quit-btn">Quit</button>
+    </div>
+  </div>
+
+  <div id="overlay-gameover" class="overlay hidden">
+    <h2>GAME OVER</h2>
+    <p>Score: <span id="final-score">0</span></p>
+    <input id="save-name" placeholder="Name to save" />
+    <div class="row">
+      <button id="save-score">Save Score</button>
+      <button id="play-again">Play Again</button>
+      <button id="go-home">Home</button>
+    </div>
+  </div>
+</section>
+
+<div id="toast"></div>
+
+<script>
+/* =========================
+   CosmoStrike — single-file full game.js embedded
+   ========================= */
+
+/* ---------- Firebase config (your project) ---------- */
+const firebaseConfig = {
+  apiKey: "AIzaSyARaOthMFfIu_JVwOpXZQ0eHPzNOPM0Xwo",
+  authDomain: "galactic-defender-40195.firebaseapp.com",
+  databaseURL: "https://galactic-defender-40195-default-rtdb.firebaseio.com",
+  projectId: "galactic-defender-40195",
+  storageBucket: "galactic-defender-40195.appspot.com",
+  messagingSenderId: "1073007915560",
+  appId: "1:1073007915560:web:955c8895255a3024627b1d",
+  measurementId: "G-M1Y2MLPQPG"
+};
+try {
+  firebase.initializeApp(firebaseConfig);
+  var database = firebase.database();
+} catch(e){
+  console.warn('Firebase init failed', e);
+  var database = undefined;
+}
+
+/* ---------- Short helpers ---------- */
+const $ = id => document.getElementById(id);
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function rand(a,b){return a + Math.random()*(b-a)}
+function now(){return performance.now()}
+
+/* ---------- Toast ---------- */
+let toastTimer = 0;
+function showToast(text, ms=1400){
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  if(toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> el.classList.remove('show'), ms);
+}
+
+/* ---------- DOM refs ---------- */
+const screens = {
+  home: $('home'), shop: $('shop'), leaderboard: $('leaderboard'),
+  settings: $('settings'), friends: $('friends'), game: $('game')
+};
+const btnStart = $('btn-start'), btnShop = $('btn-shop'), btnLeaderboard = $('btn-leaderboard'), btnSettings = $('btn-settings');
+const inputName = $('input-name');
+const shopList = $('shop-list'), shopCupure = $('shop-cupure');
+const lbList = $('lb-list'), lbClear = $('btn-clear-lb');
+const volumeSlider = $('volume'), difficultySelect = $('difficulty');
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const hudHealth = $('hud-health'), hudShield = $('hud-shield'), hudLives = $('hud-lives');
+const hudScore = $('hud-score'), hudCupure = $('hud-cupure'), hudHigh = $('hud-high');
+const btnPause = $('btn-pause'), btnEnd = $('btn-end'), overlayPause = $('overlay-pause'), overlayGameover = $('overlay-gameover');
+const finalScore = $('final-score'), saveNameInput = $('save-name'), saveScoreBtn = $('save-score'), playAgainBtn = $('play-again'), goHomeBtn = $('go-home');
+const joystickEl = $('joystick'), tapAreaEl = $('tap-area');
+const friendsListEl = $('friends-list'), friendNameInput = $('friend-name'), btnAddFriend = $('btn-add-friend');
+
+/* ---------- SETTINGS / STATE ---------- */
+let PLAYER_NAME = localStorage.getItem('cs_name') || '';
+if(inputName) inputName.value = PLAYER_NAME;
+const GAME = { running:false, paused:false, score:0, cupure:parseInt(localStorage.getItem('cs_cupure')||'0'), high:parseInt(localStorage.getItem('cs_high')||'0'), difficulty:localStorage.getItem('cs_diff')||'normal' };
+
+/* ---------- Player & Entities ---------- */
+const PLAYER_SIZE = 44;
+const player = { x:0, y:0, w:PLAYER_SIZE, h:PLAYER_SIZE, speed:320, health:100, shield:0, lives:3, powerUps:new Map(), shotCooldown:300, lastShot:0 };
+let bullets=[], enemies=[], powerUps=[], particles=[];
+let enemyTimer=0, enemyInterval=1.8, damageFlash=0, shake={t:0,intensity:0};
+let keys = {}; window.addEventListener('keydown',e=>{keys[e.code]=true; if(e.code==='Space') try{window._csAudio && window._csAudio.state==='suspended' && window._csAudio.resume()}catch{}});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+
+/* ---------- Resize ---------- */
+function resize(){
+  canvas.width = Math.min(window.innerWidth-40,1200);
+  canvas.height = Math.min(window.innerHeight-200,720);
+  player.x = canvas.width/2 - player.w/2;
+  player.y = canvas.height - player.h - 40;
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- Shop & Skins ---------- */
+const SKINS = { default:'#00e6e6', gold:'#ffd700', stealth:'#7a8a8a' };
+let ownedSkins = new Set(JSON.parse(localStorage.getItem('cs_skins') || '["default"]'));
+let activeSkin = localStorage.getItem('cs_active_skin') || 'default';
+function saveSkins(){ localStorage.setItem('cs_skins', JSON.stringify(Array.from(ownedSkins))); localStorage.setItem('cs_active_skin', activeSkin); }
+const SHOP = [
+  { id:'life', label:'Extra Life (+1)', cost:50, apply(){ player.lives++; } },
+  { id:'shield', label:'Shield Pack', cost:35, apply(){ player.shield = Math.max(player.shield,80); } },
+  { id:'rapid', label:'Rapid Fire (temp)', cost:40, apply(){ player.powerUps.set('rapid_fire',20000); player.shotCooldown=80; } },
+  { id:'goldskin', label:'Golden Ship Skin', cost:120, apply(){ ownedSkins.add('gold'); activeSkin='gold'; saveSkins(); } }
+];
+
+/* ---------- joystick & touch ---------- */
+let joystick = { active:false, startX:0, startY:0, dx:0, dy:0 };
+if(joystickEl){
+  joystickEl.addEventListener('touchstart',(e)=>{e.preventDefault(); const t=e.touches[0]; joystick.active=true; joystick.startX=t.clientX; joystick.startY=t.clientY;});
+  joystickEl.addEventListener('touchmove',(e)=>{e.preventDefault(); if(!joystick.active) return; const t=e.touches[0]; joystick.dx=t.clientX-joystick.startX; joystick.dy=t.clientY-joystick.startY;});
+  joystickEl.addEventListener('touchend',(e)=>{e.preventDefault(); joystick.active=false; joystick.dx=0; joystick.dy=0;});
+}
+let touchShoot=false;
+if(tapAreaEl){
+  tapAreaEl.addEventListener('touchstart',(e)=>{e.preventDefault(); touchShoot=true; shoot(false);});
+  tapAreaEl.addEventListener('touchend',(e)=>{e.preventDefault(); touchShoot=false;});
+}
+
+/* ---------- Audio ---------- */
+function makeAudio(){try{const C=window.AudioContext||window.webkitAudioContext; return new C();}catch{return null;}}
+window._csAudio = makeAudio();
+function playSfx(type){try{const ctxA=window._csAudio;if(!ctxA)return;if(ctxA.state==='suspended')ctxA.resume();const o=ctxA.createOscillator(),g=ctxA.createGain();let freq=440,dur=0.08,w='sine',vol=0.06; if(type==='shoot'){freq=900;w='triangle';dur=0.04;vol=0.06;} if(type==='hit'){freq=320;w='square';dur=0.06;vol=0.05;} if(type==='explosion'){freq=120;w='sawtooth';dur=0.25;vol=0.12;} if(type==='damage'){freq=200;w='sawtooth';dur=0.12;vol=0.08;} o.type=w; o.frequency.setValueAtTime(freq,ctxA.currentTime); g.gain.setValueAtTime(vol * Number(volumeSlider?.value ?? 0.5), ctxA.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctxA.currentTime + dur); o.connect(g); g.connect(ctxA.destination); o.start(); o.stop(ctxA.currentTime + dur + 0.02);}catch(e){}}
+
+/* ---------- Entities ---------- */
+class Bullet{constructor(x,y,vx,vy,w=8,h=16){this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.w=w;this.h=h}}
+class Enemy{constructor(x,y,size,health,speed,score){this.x=x;this.y=y;this.width=size;this.height=size;this.health=health;this.maxHealth=health;this.speed=speed;this.scoreValue=score;this.hitFlash=0}} 
+
+function spawnEnemy(){
+  const r=Math.random();
+  let size=28, hp=1, scoreVal=20, speed=60;
+  if(r<0.6){ size=28; hp=1; scoreVal=20; }
+  else if(r<0.9){ size=48; hp=3; scoreVal=60; }
+  else { size=72; hp=5; scoreVal=150; }
+  const side=Math.floor(Math.random()*4); let x,y;
+  switch(side){case 0: x=Math.random()*(canvas.width-size); y=-size; break; case 1: x=canvas.width+size; y=Math.random()*(canvas.height-120); break; case 2: x=Math.random()*(canvas.width-size); y=canvas.height+size; break; default: x=-size; y=Math.random()*(canvas.height-120); break;}
+  const diff=(GAME.difficulty==='hard')?1.5:(GAME.difficulty==='easy')?0.7:1.0;
+  enemies.push(new Enemy(x,y,size,hp,speed*diff,scoreVal));
+}
+
+/* ---------- spawn collectible ---------- */
+const POWER_TYPES=['cupure','health','shield','rapid_fire','triple_shot'];
+function maybeDropPower(x,y){ if(Math.random() < 0.22){ const t=POWER_TYPES[Math.floor(Math.random()*POWER_TYPES.length)]; powerUps.push({x:x-12,y:y-12,width:24,height:24,type:t,anim:Math.random()*10}); } }
+
+/* ---------- collision helpers ---------- */
+function rectsCollide(a,b){return a.x<b.x+b.width && a.x+a.width>b.x && a.y<b.y+b.height && a.y+a.height>b.y}
+
+/* ---------- shoot logic ---------- */
+function nearestEnemy(){ if(enemies.length===0) return null; let best=null,md=Infinity; const px=player.x+player.w/2,py=player.y+player.h/2; enemies.forEach(e=>{const ex=e.x+e.width/2,ey=e.y+e.height/2; const d=Math.hypot(ex-px,ey-py); if(d<md){md=d;best=e}}); return best; }
+function canShoot(){ return (Date.now()-player.lastShot) > player.shotCooldown; }
+function shoot(targeted=true){
+  if(!canShoot()) return;
+  player.lastShot=Date.now();
+  const sp=760;
+  const fire=(vx,vy)=> bullets.push(new Bullet(player.x+player.w/2-6,player.y, vx, vy, 10, 18));
+  if(player.powerUps.has('triple_shot')){
+    if(targeted){
+      const t=nearestEnemy();
+      if(t){ const dx=(t.x+t.width/2)-(player.x+player.w/2); const dy=(t.y+t.height/2)-player.y; const d=Math.hypot(dx,dy)||1; fire((dx/d)*sp,(dy/d)*sp); } else fire(0,-sp);
+    } else fire(0,-sp);
+    fire(-150,-sp*0.9); fire(150,-sp*0.9);
+  } else {
+    if(targeted){
+      const t=nearestEnemy();
+      if(t){ const dx=(t.x+t.width/2)-(player.x+player.w/2); const dy=(t.y+t.height/2)-player.y; const d=Math.hypot(dx,dy)||1; fire((dx/d)*sp,(dy/d)*sp);} else fire(0,-sp);
+    } else fire(0,-sp);
+  }
+  playSfx('shoot');
+}
+
+/* ---------- update bullets ---------- */
+function updateBullets(dt){
+  for(let i=bullets.length-1;i>=0;i--){
+    const b=bullets[i];
+    b.x += (b.vx||0) * dt;
+    b.y += (b.vy||-600) * dt;
+    if(b.x < -200 || b.x > canvas.width+200 || b.y < -200 || b.y > canvas.height+200) bullets.splice(i,1);
+  }
+}
+
+/* ---------- update enemies ---------- */
+function updateEnemies(dt){
+  enemies.forEach(e=>{
+    const dx=(player.x+player.w/2)-(e.x+e.width/2);
+    const dy=(player.y+player.h/2)-(e.y+e.height/2);
+    const dist=Math.hypot(dx,dy)||1;
+    e.x += (dx/dist) * e.speed * dt;
+    e.y += (dy/dist) * e.speed * dt;
+    if(e.hitFlash>0) e.hitFlash -= dt;
+  });
+}
+
+/* ---------- particles ---------- */
+function spawnParticle(x,y,count,color='#fff'){ for(let i=0;i<count;i++){ particles.push({x,y,vx:rand(-200,200),vy:rand(-200,200),life:0.35+Math.random()*0.5,size:1+Math.random()*3,color}); } }
+function spawnExplosion(x,y){ for(let i=0;i<26;i++){ particles.push({x,y,vx:rand(-320,320),vy:rand(-320,320),life:0.4+Math.random()*0.8,size:2+Math.random()*3,color:'#ff8844'}); } playSfx('explosion'); }
+
+/* ---------- powerup apply ---------- */
+function applyPower(type){
+  switch(type){
+    case 'cupure': const gain=Math.floor(3+Math.random()*8); GAME.cupure += gain; showToast('+'+gain+' Cupure'); break;
+    case 'health': player.health = Math.min(100, player.health + 35); showToast('Health +35'); break;
+    case 'shield': player.powerUps.set('shield',10000); player.shield = Math.max(player.shield,80); showToast('Shield!'); break;
+    case 'rapid_fire': player.powerUps.set('rapid_fire',10000); player.shotCooldown = 80; showToast('Rapid Fire!'); break;
+    case 'triple_shot': player.powerUps.set('triple_shot',10000); showToast('Triple Shot!'); break;
+  }
+}
+
+/* ---------- consume collisions ---------- */
+function handleCollisions(){
+  // bullet-enemy
+  for(let bi=bullets.length-1;bi>=0;bi--){
+    const b=bullets[bi];
+    for(let ei=enemies.length-1;ei>=0;ei--){
+      const e=enemies[ei];
+      if(b.x < e.x+e.width && b.x + b.w > e.x && b.y < e.y + e.height && b.y + b.h > e.y){
+        e.health -= 1;
+        e.hitFlash = 0.12;
+        spawnParticle(b.x + b.w/2, b.y + b.h/2, 6,'#ffcc88');
+        bullets.splice(bi,1);
+        playSfx('hit');
+        if(e.health <= 0){
+          spawnExplosion(e.x + e.width/2, e.y + e.height/2);
+          GAME.score += e.scoreValue;
+          GAME.cupure += Math.floor(e.scoreValue/3);
+          maybeDropPower(e.x+e.width/2, e.y+e.height/2);
+          enemies.splice(ei,1);
+        }
+        break;
+      }
+    }
+  }
+  // enemy-player
+  for(let i=enemies.length-1;i>=0;i--){
+    const e=enemies[i];
+    if(player.x < e.x+e.width && player.x+player.w > e.x && player.y < e.y + e.height && player.y+player.h > e.y){
+      if(player.powerUps.has('shield') || player.shield > 0){
+        // shield absorbs
+      } else {
+        player.health = Math.max(0, player.health - 30);
+        damageFlash = 0.18;
+      }
+      spawnParticle(e.x+e.width/2, e.y+e.height/2, 10,'#ff5555');
+      playSfx('damage');
+      enemies.splice(i,1);
+      if(player.health <= 0){
+        player.lives -= 1;
+        if(player.lives < 0){ endRun(); return; } else { player.health = 100; player.shield = 0; player.x = canvas.width/2 - player.w/2; player.y = canvas.height - player.h - 40; }
+      }
+    }
+  }
+  // player-powerups
+  for(let i=powerUps.length-1;i>=0;i--){
+    const p=powerUps[i];
+    if(player.x < p.x + p.width && player.x + player.w > p.x && player.y < p.y + p.height && player.y + player.h > p.y){
+      applyPower(p.type);
+      powerUps.splice(i,1);
+    }
+  }
+}
+
+/* ---------- update power timers ---------- */
+function updatePowerTimers(dt){
+  for(const [k,t] of Array.from(player.powerUps.entries())){
+    const nt = t - dt*1000;
+    if(nt<=0){ player.powerUps.delete(k); if(k==='rapid_fire') player.shotCooldown = 300; } else player.powerUps.set(k,nt);
+  }
+}
+
+/* ---------- draw ---------- */
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // background subtle stars
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='rgba(180,255,255,0.02)';
+  for(let i=0;i<80;i++){ const x=(i*47+(Date.now()/20))%canvas.width; const y=(i*31+(Date.now()/30))%canvas.height; ctx.fillRect(x,y,1,1); }
+
+  // enemies
+  enemies.forEach(e=>{
+    ctx.save();
+    ctx.fillStyle = e.hitFlash>0? '#fff' : '#ff5555';
+    ctx.shadowBlur = e.hitFlash>0?18:8; ctx.shadowColor='#ff6666';
+    ctx.fillRect(e.x,e.y,e.width,e.height);
+    ctx.restore();
+    ctx.fillStyle='#222'; ctx.fillRect(e.x, e.y-6, e.width, 4);
+    const pct = Math.max(0, e.health / (e.maxHealth||1));
+    ctx.fillStyle = '#ffccaa'; ctx.fillRect(e.x, e.y-6, e.width * pct, 4);
+  });
+
+  // power-ups
+  powerUps.forEach(p=>{
+    ctx.save(); const bob = Math.sin(p.anim)*4;
+    ctx.fillStyle = (p.type==='cupure')? '#ffd84c' : (p.type==='health')? '#44ff44' : (p.type==='shield')? '#88ddff':'#fff066';
+    ctx.fillRect(p.x, p.y + bob, p.width, p.height); ctx.restore();
+  });
+
+  // bullets
+  bullets.forEach(b=>{ ctx.save(); ctx.fillStyle='#0ff'; ctx.fillRect(b.x,b.y,b.w,b.h); ctx.restore(); });
+
+  // player
+  ctx.save(); ctx.fillStyle = SKINS[activeSkin]||SKINS.default; ctx.shadowBlur=12; ctx.shadowColor=ctx.fillStyle; ctx.fillRect(player.x,player.y,player.w,player.h); ctx.restore();
+
+  // particles
+  particles.forEach(p=>{ ctx.save(); ctx.globalAlpha = Math.max(0, p.life/1.0); ctx.fillStyle=p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill(); ctx.restore(); });
+
+  // damage flash
+  if(damageFlash>0){ ctx.fillStyle = 'rgba(255,0,0,' + (0.25 * (damageFlash/0.18)) + ')'; ctx.fillRect(0,0,canvas.width,canvas.height); }
+}
+
+/* ---------- update loop ---------- */
+let lastFrame=0;
+function loop(ts){
+  if(!lastFrame) lastFrame=ts;
+  const dt = Math.min(0.05,(ts-lastFrame)/1000); lastFrame=ts;
+  if(GAME.running && !GAME.paused){
+    enemyTimer += dt;
+    const diffMul = (GAME.difficulty==='hard')?1.5:(GAME.difficulty==='easy')?0.7:1.0;
+    const spawnInterval = Math.max(0.45, enemyInterval / diffMul);
+    if(enemyTimer >= spawnInterval){ enemyTimer=0; spawnEnemy(); }
+    // movement input
+    let vx=0, vy=0;
+    if(keys['ArrowLeft']||keys['KeyA']) vx -= 1;
+    if(keys['ArrowRight']||keys['KeyD']) vx += 1;
+    if(keys['ArrowUp']||keys['KeyW']) vy -= 1;
+    if(keys['ArrowDown']||keys['KeyS']) vy += 1;
+    if(joystick.active){ const rect=joystickEl.getBoundingClientRect(); const max = rect.width/2||60; vx = (joystick.dx / max); vy = (joystick.dy / max); }
+    if(vx!==0 || vy!==0){ const len=Math.hypot(vx,vy)||1; player.x += (vx/len)*player.speed*dt; player.y += (vy/len)*player.speed*dt; }
+    player.x = clamp(player.x,0,canvas.width-player.w); player.y = clamp(player.y,0,canvas.height-player.h);
+    if(keys['Space']) shoot(true);
+    if(touchShoot) shoot(false);
+    updateBullets(dt); updateEnemies(dt); updatePowerTimers(dt);
+    handleCollisions();
+    // particles update
+    for(let i=particles.length-1;i>=0;i--){ const p=particles[i]; p.x += p.vx*dt; p.y += p.vy*dt; p.life -= dt; if(p.life<=0) particles.splice(i,1); }
+    damageFlash = Math.max(0, damageFlash - dt);
+    // HUD
+    hudHealth.textContent = '❤️ ' + Math.max(0, Math.floor(player.health));
+    hudShield.textContent = '🛡 ' + Math.max(0, Math.floor(player.shield));
+    hudLives.textContent = 'Lives: ' + player.lives;
+    hudScore.textContent = 'Score: ' + GAME.score;
+    hudCupure.textContent = '💰 ' + GAME.cupure;
+    hudHigh.textContent = 'High: ' + GAME.high;
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Game control helpers ---------- */
+function showScreen(id){ Object.values(screens).forEach(s=>s && s.classList.add('hidden')); if(screens[id]) screens[id].classList.remove('hidden'); }
+function startRun(){ PLAYER_NAME = inputName.value.trim() || PLAYER_NAME || 'Player'; localStorage.setItem('cs_name', PLAYER_NAME); GAME.running=true; GAME.paused=false; lastFrame=0; GAME.score=0; player.health=100; player.shield=0; player.lives=3; player.powerUps.clear(); bullets=[]; enemies=[]; powerUps=[]; particles=[]; enemyTimer=0; showScreen('game'); requestAnimationFrame(loop); playSfx('shoot'); }
+function endRun(){ GAME.running=false; GAME.paused=false; if(GAME.score > GAME.high){ GAME.high = GAME.score; localStorage.setItem('cs_high', String(GAME.high)); } finalScore.textContent = GAME.score; saveNameInput.value = PLAYER_NAME; overlayGameover.classList.remove('hidden'); overlayPause.classList.add('hidden'); checkEventAfterRun(); }
+function togglePause(){ if(GAME.isGameOver) return; GAME.paused = !GAME.paused; overlayPause.classList.toggle('hidden', !GAME.paused); btnPause.innerHTML = GAME.paused ? 'Resume' : 'Pause'; }
+
+/* ---------- Score & leaderboard ---------- */
+function saveScoreLocal(name,score){ const arr=JSON.parse(localStorage.getItem('cs_lb')||'[]'); arr.push({name,score,ts:Date.now()}); arr.sort((a,b)=>b.score-a.score); localStorage.setItem('cs_lb', JSON.stringify(arr.slice(0,50))); refreshLeaderboardLocal(); }
+function refreshLeaderboardLocal(){ if(!lbList) return; const arr=JSON.parse(localStorage.getItem('cs_lb')||'[]'); lbList.innerHTML=''; if(arr.length===0){ lbList.innerHTML='<li class="small-muted">No scores yet</li>'; return;} arr.slice(0,10).forEach((it,i)=>{ const li=document.createElement('li'); li.textContent=(i+1)+'. '+it.name+' — '+it.score; lbList.appendChild(li); }); }
+async function saveScoreToFirebaseOrLocal(name,score){ const payload={name:name||'Player',score:score,timestamp:Date.now()}; if(typeof database!=='undefined' && navigator.onLine){ try{ await database.ref('scores').push(payload); showToast('Saved online'); setTimeout(flushPendingScoresToFirebase,200); return; }catch(e){ console.warn('firebase push err',e); } } const pend=JSON.parse(localStorage.getItem('cs_pending_scores')||'[]'); pend.push(payload); localStorage.setItem('cs_pending_scores', JSON.stringify(pend)); saveScoreLocal(name,score); showToast('Saved locally, will upload later'); }
+async function loadLeaderboardRemoteOrLocal(){ lbList.innerHTML='<li>Loading...</li>'; if(typeof database!=='undefined' && navigator.onLine){ try{ const snap = await database.ref('scores').orderByChild('score').limitToLast(20).once('value'); const arr=[]; snap.forEach(child=>arr.push(child.val())); arr.sort((a,b)=>b.score-a.score); lbList.innerHTML=''; arr.slice(0,10).forEach((s,i)=>{ const li=document.createElement('li'); li.textContent=(i+1)+'. '+s.name+' — '+s.score; lbList.appendChild(li); }); return; }catch(e){ console.warn('remote load failed',e);} } refreshLeaderboardLocal(); }
+async function flushPendingScoresToFirebase(){ try{ if(typeof database==='undefined') return; const pending=JSON.parse(localStorage.getItem('cs_pending_scores')||'[]'); if(!pending.length) return; for(const p of pending) await database.ref('scores').push(p); localStorage.removeItem('cs_pending_scores'); showToast('Uploaded pending scores'); }catch(e){ console.warn('flush err',e);} }
+
+/* ---------- Shop render ---------- */
+function buildShop(){ if(!shopList) return; shopList.innerHTML=''; SHOP.forEach(item=>{ const li=document.createElement('li'); li.innerHTML=`<div>${item.label}</div><div><strong>${item.cost}💰</strong> <button data-id="${item.id}">Buy</button></div>`; shopList.appendChild(li); }); shopList.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',e=>{ const id=e.target.getAttribute('data-id'); const item=SHOP.find(s=>s.id===id); if(!item) return; if(GAME.cupure < item.cost){ showToast('Not enough Cupure'); return; } GAME.cupure -= item.cost; item.apply(); localStorage.setItem('cs_cupure', String(GAME.cupure)); shopCupure.textContent = GAME.cupure; showToast('Purchased: ' + item.label); })); }
+
+/* ---------- Friends & Events (local scaffold) ---------- */
+function getLocalFriends(){ return JSON.parse(localStorage.getItem('cs_friends')||'[]'); }
+function saveLocalFriends(arr){ localStorage.setItem('cs_friends', JSON.stringify(arr)); }
+function renderFriendsUI(){ if(!friendsListEl) return; const arr=getLocalFriends(); friendsListEl.innerHTML=''; if(!arr.length) friendsListEl.innerHTML='<li class="small-muted">No friends yet</li>'; arr.forEach(f=>{ const li=document.createElement('li'); li.innerHTML=`<div>${f.name}</div><div><button data-id="${f.id}">Challenge</button></div>`; friendsListEl.appendChild(li); }); friendsListEl.querySelectorAll('button').forEach(b=>b.addEventListener('click',e=>{ const fid=e.target.dataset.id; startFriendEventWith(fid); })); }
+function addFriend(name){ const arr=getLocalFriends(); const id='f_'+Math.random().toString(36).slice(2,9); arr.push({id,name}); saveLocalFriends(arr); renderFriendsUI(); showToast('Friend added'); }
+if(btnAddFriend) btnAddFriend.addEventListener('click',()=>{ const nm = friendNameInput.value.trim(); if(!nm) return showToast('Enter a name'); addFriend(nm); friendNameInput.value=''; });
+
+function startFriendEventWith(friendId){ const arr=getLocalFriends(); const friend=arr.find(f=>f.id===friendId); if(!friend) return showToast('Friend not found'); localStorage.setItem('cs_current_event', JSON.stringify({type:'defeat_friend', friendId, friendName:friend.name, startedAt: Date.now()})); showToast('Event started vs '+friend.name); startRunForFriend(); }
+
+function startRunForFriend(){ startRun(); } // alias
+
+function checkEventAfterRun(){ const ev = JSON.parse(localStorage.getItem('cs_current_event')||'null'); if(!ev) return; if(ev.type==='defeat_friend'){ const arr=JSON.parse(localStorage.getItem('cs_lb')||'[]'); const friendTop = Math.max(0, ...arr.filter(a=>a.name===ev.friendName).map(x=>x.score)); let res=''; if(GAME.score > friendTop) res=`You beat ${ev.friendName}! ${GAME.score} vs ${friendTop}`; else if(GAME.score === friendTop) res=`Tie with ${ev.friendName} (${GAME.score})`; else res=`You lost to ${ev.friendName} (${GAME.score} vs ${friendTop})`; showToast(res,5000); localStorage.removeItem('cs_current_event'); } }
+
+/* ---------- UI Wiring ---------- */
+document.querySelectorAll('.btn-back').forEach(b=>b?.addEventListener('click',()=>showScreen('home')));
+btnStart.addEventListener('click',()=>{ const name = inputName.value.trim(); if(!name){ alert('Enter your name first'); inputName.focus(); return; } PLAYER_NAME = name; localStorage.setItem('cs_name', PLAYER_NAME); startRun(); });
+btnShop.addEventListener('click',()=>{ buildShop(); shopCupure.textContent = GAME.cupure; showScreen('shop'); });
+btnLeaderboard.addEventListener('click',()=>{ loadLeaderboardRemoteOrLocal(); showScreen('leaderboard'); });
+btnSettings.addEventListener('click',()=> showScreen('settings'));
+$('btn-pause')?.addEventListener('click',()=>{ if(!GAME.running) return; GAME.paused = !GAME.paused; overlayPause.classList.toggle('hidden', !GAME.paused); });
+$('resume-btn')?.addEventListener('click',()=>{ GAME.paused=false; overlayPause.classList.add('hidden'); });
+$('quit-btn')?.addEventListener('click',()=>{ GAME.paused=false; overlayPause.classList.add('hidden'); showScreen('home'); });
+$('btn-end')?.addEventListener('click',()=>{ if(confirm('End run now?')) endRun(); });
+
+if(volumeSlider){ volumeSlider.value = Number(localStorage.getItem('cs_vol')||0.5); volumeSlider.addEventListener('input',()=>localStorage.setItem('cs_vol',volumeSlider.value));}
+if(difficultySelect){ difficultySelect.value = localStorage.getItem('cs_diff')||'normal'; difficultySelect.addEventListener('change',()=>{ GAME.difficulty = difficultySelect.value; localStorage.setItem('cs_diff', GAME.difficulty); }); }
+
+saveScoreBtn.addEventListener('click', async ()=>{ const name = (saveNameInput.value.trim()||PLAYER_NAME||'Player'); await saveScoreToFirebaseOrLocal(name, GAME.score); overlayGameover.classList.add('hidden'); showScreen('leaderboard'); });
+playAgainBtn.addEventListener('click', ()=>{ overlayGameover.classList.add('hidden'); startRun(); });
+goHomeBtn.addEventListener('click', ()=>{ overlayGameover.classList.add('hidden'); showScreen('home'); });
+
+$('btn-clear-lb')?.addEventListener('click', ()=>{ if(confirm('Clear local leaderboard?')){ localStorage.removeItem('cs_lb'); refreshLeaderboardLocal(); showToast('Leaderboard cleared'); } });
+
+/* ---------- Persistence ---------- */
+function persistGameState(){ localStorage.setItem('cs_cupure', String(GAME.cupure)); localStorage.setItem('cs_high', String(GAME.high)); localStorage.setItem('cs_name', PLAYER_NAME); localStorage.setItem('cs_active_skin', activeSkin); }
+window.addEventListener('beforeunload', persistGameState);
+
+/* ---------- flush pending loop ---------- */
+setInterval(()=>{ if(typeof database!=='undefined' && navigator.onLine) flushPendingScoresToFirebase(); }, 15000);
+
+/* ---------- Start initial UI ---------- */
+showScreen('home'); buildShop(); refreshLeaderboardLocal(); shopCupure.textContent = GAME.cupure;
+
+/* ---------- Helper to start run from UI names ---------- */
+function startRun(){
+  // alias to startRun proper used for friends/event separation
+  startRunCore();
+}
+
+/* ---------- startRunCore & endRun functions ---------- */
+function startRunCore(){
+  PLAYER_NAME = inputName.value.trim() || PLAYER_NAME || 'Player';
+  localStorage.setItem('cs_name', PLAYER_NAME);
+  GAME.running=true; GAME.paused=false; lastFrame=0;
+  GAME.score=0; GAME.cupure = parseInt(localStorage.getItem('cs_cupure')||'0')||0;
+  player.health=100; player.shield=0; player.lives=3; player.powerUps.clear();
+  bullets=[]; enemies=[]; powerUps=[]; particles=[]; enemyTimer=0;
+  showScreen('game');
+  requestAnimationFrame(loop);
+}
+
+/* ---------- endRun wrapper ---------- */
+function endRun(){ // called by various parts
+  GAME.running=false; GAME.paused=false;
+  if(GAME.score > GAME.high){ GAME.high = GAME.score; localStorage.setItem('cs_high', String(GAME.high)); }
+  finalScore.textContent = GAME.score; saveNameInput.value = PLAYER_NAME;
+  overlayGameover.classList.remove('hidden'); overlayPause.classList.add('hidden');
+  checkEventAfterRun();
+}
+
+/* ---------- small debug helper ---------- */
+window.cs_debug = ()=>({player, bullets, enemies, powerUps, particles, GAME});
+
+/* ---------- Done ---------- */
+</script>
+</body>
+</html>
